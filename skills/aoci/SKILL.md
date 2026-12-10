@@ -80,6 +80,7 @@ aoci --repo /absolute/path/to/repository mcp
 - **A single host-level MCP entry binds one repository.** To point a host at a different project, change `--repo` and run `aoci init --here && aoci scan` in that project.
 - **Testing the stdio server by hand:** keep stdin open (e.g. `sleep 4` after the requests). Closing it immediately makes the server exit 0 with no output — that is an EOF artifact, not a broken install.
 - **Do not initialize inside `/tmp`.** Observed on macOS: `aoci init` in a repository under `/tmp` fails with `init_volume_create_failed aoci.meta.txt` after writing `.aoci/` and `.gitattributes`, while the identical repository under `$HOME` initializes cleanly. Use a real project directory; if you must test, copy the repo out of `/tmp` first.
+- **"Newest release" means newest by date, including pre-releases.** AOCI-CODE ships RCs; GitHub's **Latest** stable marker (what `gh release view` returns without `--tag`) trails the RC line by many versions and is the wrong answer to "is this current?". Enumerate releases by date (`gh release list --limit 1`, or `GET /releases?per_page=1`) instead of reading the Latest badge.
 - **Offline by design.** AOCI reads source and table structures, never business data; it opens no Internet connections. Database credentials are referenced by environment-variable name and never stored.
 
 ## 6. Reference

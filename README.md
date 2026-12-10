@@ -43,6 +43,27 @@ Options:
 
 The script detects OS/arch, resolves the newest release (via `gh` if authenticated, otherwise the `api.github.com` asset endpoint — both work on restricted networks), verifies the archive against the release `SHA256SUMS`, installs to `~/.local/share/aoci/<version>/`, and symlinks `~/.local/bin/aoci`.
 
+### Version selection
+
+AOCI-CODE ships as **release candidates**, not stable tags. The installer deliberately takes the newest release **including pre-releases**:
+
+| Query | Returns | Use it? |
+|---|---|---|
+| `gh release list --limit 1` | newest by date, e.g. `v0.2.0-rc15` | ✅ what the installer uses |
+| `api.github.com/.../releases?per_page=1` | same, no auth needed | ✅ fallback path |
+| `gh release view` (no `--tag`) | GitHub's **Latest stable** marker, e.g. `v0.1.1` | ❌ older than the RCs |
+| `gh release view --json assets` without `--tag` | assets of that older stable tag | ❌ wrong archive |
+
+The "Latest" badge on the releases page points at a stable tag that trails the RC line by many versions. Anything that resolves a version must enumerate releases by date, not read the Latest marker.
+
+Pin a specific release when you need reproducibility:
+
+```sh
+sh skills/aoci/scripts/install.sh --version v0.2.0-rc15 --force
+```
+
+Verified end-to-end against `v0.2.0-rc15` (macOS arm64): download → `SHA256SUMS` check → extract → symlink → `--repo` host registration writing `.mcp.json`.
+
 ### Per repository
 
 ```sh
