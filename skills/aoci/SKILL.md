@@ -24,6 +24,18 @@ sh skills/aoci/scripts/install.sh
 
 It downloads the newest `aoci` release for the current OS/arch, verifies it against the release `SHA256SUMS`, installs to `~/.local/share/aoci`, and symlinks `~/.local/bin/aoci`. Pass `--repo <path>` to also run `aoci init --agent <detected>` against a specific repository. Requires `git` for repository scanning (AOCI fails closed without it).
 
+**No network on the target machine?** The runtime is fully offline — only the initial download needs connectivity. Carry the binary over by hand:
+
+```sh
+# machine with network
+sh skills/aoci/scripts/install.sh --export ./aoci-bundle
+# ...transfer ./aoci-bundle to the offline machine...
+# offline machine
+sh skills/aoci/scripts/install.sh --from ./aoci-bundle
+```
+
+`--from` needs only `tar` and `shasum`/`sha256sum` — no `curl`, `gh`, or `python3`. It refuses to install without `SHA256SUMS` (or an explicit `--sha256 <hash>`); verification is never skipped. Once installed, everything below works with no network at all.
+
 Verify:
 
 ```sh

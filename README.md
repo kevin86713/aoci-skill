@@ -64,6 +64,27 @@ sh skills/aoci/scripts/install.sh --version v0.2.0-rc15 --force
 
 Verified end-to-end against `v0.2.0-rc15` (macOS arm64): download → `SHA256SUMS` check → extract → symlink → `--repo` host registration writing `.mcp.json`.
 
+### Offline / air-gapped install
+
+The **runtime needs no network at all** — AOCI-CODE never reaches the Internet, computes its projections locally, and only ever connects to a database you explicitly declare (read-only schema metadata) plus its own loopback status page. Only the **initial binary download** needs connectivity, and `--export` / `--from` bridge that gap by hand.
+
+Round trip:
+
+```sh
+# machine that has network — stage a verified bundle
+sh skills/aoci/scripts/install.sh --export ./aoci-bundle
+#   writes: aoci_<ver>_<os>_<arch>.tar.gz + SHA256SUMS
+
+# carry ./aoci-bundle to the offline machine (USB, scp over LAN, ...), then
+sh skills/aoci/scripts/install.sh --from ./aoci-bundle
+```
+
+`--from` accepts either the bundle directory or the archive itself (it looks for `SHA256SUMS` beside the archive). It derives the version from the filename, refuses a `--version` that disagrees with it, and **never installs unverified**: if `SHA256SUMS` is missing it demands `--sha256 <hash>` and exits rather than skipping the check.
+
+Verified with a `PATH` containing only `sh tar shasum find sed awk grep cp ln chmod mktemp mkdir rm basename dirname head uname cat` — no `curl`, no `gh`, no `python3`, no `wget` — the offline path completes end to end. Those three tools are only needed on the network side.
+
+The offline host still needs `tar` and `shasum` (or `sha256sum` on Linux), and `git` for `aoci scan`.
+
 ### Per repository
 
 ```sh
@@ -90,8 +111,10 @@ Everything else: see [`skills/aoci/references/platforms.md`](skills/aoci/referen
 ## Requirements
 
 - macOS or Linux (x86_64 / arm64)
-- `curl`, `tar`, `git`
-- Python 3 for JSON parsing during release discovery (a fallback path only)
+- `tar`, `git` (git only for `aoci scan`)
+- `shasum` (macOS) or `sha256sum` (Linux) for verification
+- **Network path only:** `curl`; `gh` or Python 3 as release-discovery fallbacks
+- **Offline path only:** none of the above — just the transferred bundle
 - The host must support skills and stdio MCP
 
 ## License
