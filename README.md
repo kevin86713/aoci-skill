@@ -110,12 +110,15 @@ Everything else: see [`skills/aoci/references/platforms.md`](skills/aoci/referen
 
 ## Requirements
 
-- macOS or Linux (x86_64 / arm64)
-- `tar`, `git` (git only for `aoci scan`)
-- `shasum` (macOS) or `sha256sum` (Linux) for verification
+- **OS:** macOS or Linux (x86_64 / arm64), or **Windows** under Git Bash / MSYS2 / Cygwin
+  (`cmd.exe` and PowerShell cannot run the `.sh` installer — transfer the `.zip` + `SHA256SUMS` by hand, see `references/platforms.md`)
+- `tar` (`unzip` or `tar` on Windows), `git` (git only for `aoci scan`)
+- `shasum` (macOS) or `sha256sum` (Linux / Git Bash) for verification
 - **Network path only:** `curl`; `gh` or Python 3 as release-discovery fallbacks
 - **Offline path only:** none of the above — just the transferred bundle
 - The host must support skills and stdio MCP
+
+Upstream AOCI-CODE itself supports Windows fully (`aoci_*_windows_<arch>.zip`, `aoci.exe`, and `docs/windows-host-agent.md`); anything "Windows unsupported" refers only to this installer's shell requirements.
 
 ## License
 

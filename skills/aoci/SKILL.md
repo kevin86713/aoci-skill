@@ -24,6 +24,8 @@ sh skills/aoci/scripts/install.sh
 
 It downloads the newest `aoci` release for the current OS/arch, verifies it against the release `SHA256SUMS`, installs to `~/.local/share/aoci`, and symlinks `~/.local/bin/aoci`. Pass `--repo <path>` to also run `aoci init --agent <detected>` against a specific repository. Requires `git` for repository scanning (AOCI fails closed without it).
 
+**Platforms:** macOS, Linux, and **Windows**. On Windows run the script from **Git Bash / MSYS2 / Cygwin** (it detects `MINGW*`/`MSYS*`/`CYGWIN*`, downloads `aoci_*_windows_<arch>.zip`, and installs `aoci.exe`). `cmd.exe` and PowerShell are not POSIX shells and cannot run `install.sh` — there, transfer the `.zip` + `SHA256SUMS` yourself and place `aoci.exe` at a stable absolute path (the official docs use `C:\aoci\bin\aoci.exe`), then register MCP by hand per `references/platforms.md`.
+
 **No network on the target machine?** The runtime is fully offline — only the initial download needs connectivity. Carry the binary over by hand:
 
 ```sh
@@ -83,9 +85,11 @@ The server command is always:
 aoci --repo /absolute/path/to/repository mcp
 ```
 
+**On Windows** the executable is `aoci.exe` and the MCP config needs a Windows-native absolute path, e.g. `C:/Users/<you>/.local/bin/aoci.exe` or the official `C:/aoci/bin/aoci.exe`. The installer prints that converted path in its "Next steps"; copy it verbatim into the host config.
+
 `aoci mcp` **requires an initialized repository**. Run bare in a non-AOCI directory it exits with `error_code=config` (or exits silently). The global `--repo` flag is what lets one host-level MCP entry work from any working directory.
 
-## 5. Gotchas (observed on macOS, v0.2.0-rc2)
+## 5. Gotchas (observed on macOS and Windows, v0.2.0)
 
 - **Do not gitignore the cognition assets.** `aoci scan` takes its inventory from Git; an ignored `aoci.txt`, `aoci.code.txt`, `aoci.meta.txt`, or `AGENTS.md` is silently skipped and the index cannot be built. `init` manages host-config ignores itself — leave those alone.
 - **`init --agent` does not cover every host.** The list above is exhaustive for the current release; everything else is manual.
@@ -93,6 +97,7 @@ aoci --repo /absolute/path/to/repository mcp
 - **Testing the stdio server by hand:** keep stdin open (e.g. `sleep 4` after the requests). Closing it immediately makes the server exit 0 with no output — that is an EOF artifact, not a broken install.
 - **Do not initialize inside `/tmp`.** Observed on macOS: `aoci init` in a repository under `/tmp` fails with `init_volume_create_failed aoci.meta.txt` after writing `.aoci/` and `.gitattributes`, while the identical repository under `$HOME` initializes cleanly. Use a real project directory; if you must test, copy the repo out of `/tmp` first.
 - **"Newest release" means newest by date, including pre-releases.** AOCI-CODE ships RCs; GitHub's **Latest** stable marker (what `gh release view` returns without `--tag`) trails the RC line by many versions and is the wrong answer to "is this current?". Enumerate releases by date (`gh release list --limit 1`, or `GET /releases?per_page=1`) instead of reading the Latest badge.
+- **Windows needs a POSIX shell, and aoci.exe is a different filename.** The installer targets Git Bash / MSYS2 / Cygwin; under `cmd.exe` or PowerShell it cannot run at all, and even when it does the artifact is `aoci_*_windows_<arch>.zip` containing `aoci.exe` (not `aoci`, not `.tar.gz`). Native Windows hosts that cannot run `.sh` should transfer the zip + `SHA256SUMS` directly and wire MCP by hand — see `references/platforms.md`. Upstream ships full Windows support (`docs/windows-host-agent.md`), so a "Windows is unsupported" claim from an agent refers to *this installer*, not to AOCI-CODE.
 - **Offline by design.** AOCI reads source and table structures, never business data; it opens no Internet connections. Database credentials are referenced by environment-variable name and never stored.
 
 ## 6. Reference

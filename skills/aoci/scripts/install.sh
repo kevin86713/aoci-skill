@@ -7,17 +7,47 @@
 #          (`--from`), with no network access at all. Pair with `--export` run
 #          on a machine that does have network.
 #
-# POSIX sh. Needs: tar, git (for aoci scan). curl/gh/python3 only on the
-# network path. shasum or sha256sum for verification.
+# Platforms: macOS, Linux, and Windows under Git Bash / MSYS2 / Cygwin.
+#            (Native cmd.exe and PowerShell are not POSIX shells — use the
+#            archive + SHA256SUMS directly, see references/platforms.md.)
+#
+# Needs: tar (or unzip on Windows), git (for aoci scan).
+#        curl/gh/python3 only on the network path.
+#        shasum (macOS) or sha256sum (Linux/Git Bash) for verification.
 
 set -eu
 
 REPO="aoci-spec/aoci-code"
+
+# --- platform detection (before anything that depends on it) ----------------
+
+case "$(uname -s)" in
+	Darwin)                ASSET_OS="darwin"; ARCHIVE_EXT="tar.gz" ;;
+	Linux)                 ASSET_OS="linux";  ARCHIVE_EXT="tar.gz" ;;
+	MINGW*|MSYS*|CYGWIN*)  ASSET_OS="windows"; ARCHIVE_EXT="zip" ;;
+	*) die "unsupported OS: $(uname -s)
+  supported: macOS, Linux, and Windows via Git Bash / MSYS2 / Cygwin" ;;
+esac
+case "$(uname -m)" in
+	arm64|aarch64) ASSET_ARCH="arm64" ;;
+	x86_64|amd64)  ASSET_ARCH="amd64" ;;
+	*)             die "unsupported architecture: $(uname -m)" ;;
+esac
+
+# Windows uses aoci.exe; POSIX builds ship a plain `aoci`.
+if [ "$ASSET_OS" = "windows" ]; then
+	BIN_NAME="aoci.exe"
+else
+	BIN_NAME="aoci"
+fi
+
+# --- install locations ------------------------------------------------------
+
 # Overridable so the installer can be exercised end-to-end against a scratch
 # directory without touching the real install.
 INSTALL_ROOT="${AOCI_SKILL_INSTALL_ROOT:-${XDG_DATA_HOME:-$HOME/.local/share}/aoci}"
 BIN_DIR="${AOCI_SKILL_BIN_DIR:-$HOME/.local/bin}"
-BIN_LINK="$BIN_DIR/aoci"
+BIN_LINK="$BIN_DIR/$BIN_NAME"
 WORK_DIR=""
 SKIP_DOWNLOAD=0
 FORCE=0
@@ -47,6 +77,16 @@ cleanup() {
 }
 trap cleanup EXIT HUP INT TERM
 
+# Print $1 as a Windows-native path (C:\Users\...\aoci.exe) when running under
+# a POSIX-on-Windows layer, so MCP configs can copy it verbatim.
+win_path() {
+	if command -v cygpath >/dev/null 2>&1; then
+		cygpath -w "$1" | tr '\\' '/'
+	else
+		printf '%s' "$1"
+	fi
+}
+
 usage() {
 	cat <<'EOF'
 Usage: install.sh [options]
@@ -69,6 +109,8 @@ Either side:
   --force              Reinstall even if aoci is already present
   -h, --help           Show this help
 
+Platforms: macOS, Linux, Windows (Git Bash / MSYS2 / Cygwin).
+
 Offline round trip:
   # machine with network
   sh install.sh --export ./aoci-bundle
@@ -81,7 +123,9 @@ EOF
 # --- fast path below, and a forward reference would fail under `set -e`.
 
 report_integration() {
-	cat <<'EOF'
+	bin_disp="$BIN_LINK"
+	[ "$ASSET_OS" = "windows" ] && bin_disp="$(win_path "$BIN_LINK")"
+	cat <<EOF
 
 Next steps
 ----------
@@ -95,14 +139,15 @@ Next steps
 
 2. Register the MCP server with your host. Server command:
 
-     aoci --repo /absolute/path/to/repo mcp
+     $bin_disp --repo /absolute/path/to/repo mcp
 
    Native platforms (claude, codex, cursor, opencode, qoder):
 
      aoci --repo /absolute/path/to/repo init --agent <platform>
 
-   Any other host: see references/platforms.md in this skill for the exact
-   config snippet. The file and key name differ; the command does not.
+   Any other host, including Windows: see references/platforms.md in this skill
+   for the exact config snippet. The file and key name differ; the command does
+   not — on Windows use the aoci.exe path printed above.
 EOF
 }
 
@@ -123,7 +168,7 @@ detect_platform() {
 }
 
 sha256_of() {
-	# macOS ships shasum; most Linux ships sha256sum.
+	# macOS ships shasum; Linux and Git Bash ship sha256sum.
 	if command -v shasum >/dev/null 2>&1; then
 		shasum -a 256 "$1" | awk '{print $1}'
 	elif command -v sha256sum >/dev/null 2>&1; then
@@ -143,23 +188,51 @@ verify_archive() {
 	log "checksum OK ($actual)"
 }
 
+# Extract the archive for this platform into $WORK_DIR/extract.
+extract_archive() {
+	mkdir -p "$WORK_DIR/extract"
+	case "$ARCHIVE" in
+		*.zip)
+			if command -v unzip >/dev/null 2>&1; then
+				unzip -q -o "$ARCHIVE" -d "$WORK_DIR/extract"
+			else
+				tar -xf "$ARCHIVE" -C "$WORK_DIR/extract"
+			fi
+			;;
+		*)
+			tar -xzf "$ARCHIVE" -C "$WORK_DIR/extract"
+			;;
+	esac
+}
+
 # Extract $ARCHIVE (version $VER) and install under $INSTALL_ROOT/$VER.
 extract_and_install() {
-	mkdir -p "$WORK_DIR/extract"
-	tar -xzf "$ARCHIVE" -C "$WORK_DIR/extract"
+	extract_archive
 
-	CANDIDATE="$(find "$WORK_DIR/extract" -type f -name 'aoci' -perm -u+x 2>/dev/null | head -n 1)"
-	[ -n "$CANDIDATE" ] || die "archive does not contain an executable named aoci"
+	# -perm is unreliable for .exe on NTFS, so only apply it to POSIX builds.
+	if [ "$ASSET_OS" = "windows" ]; then
+		CANDIDATE="$(find "$WORK_DIR/extract" -type f -name "$BIN_NAME" 2>/dev/null | head -n 1)"
+	else
+		CANDIDATE="$(find "$WORK_DIR/extract" -type f -name "$BIN_NAME" -perm -u+x 2>/dev/null | head -n 1)"
+	fi
+	[ -n "$CANDIDATE" ] || die "archive does not contain an executable named $BIN_NAME"
 	"$CANDIDATE" --version >/dev/null 2>&1 || die "extracted binary does not run"
 
 	DEST="$INSTALL_ROOT/$VER"
 	mkdir -p "$DEST" "$BIN_DIR"
-	rm -f -- "$DEST/aoci"
-	cp "$CANDIDATE" "$DEST/aoci"
-	chmod +x "$DEST/aoci"
-	ln -sf "$DEST/aoci" "$BIN_LINK"
+	rm -f -- "$DEST/$BIN_NAME"
+	cp "$CANDIDATE" "$DEST/$BIN_NAME"
+	[ "$ASSET_OS" = "windows" ] || chmod +x "$DEST/$BIN_NAME"
 
-	log "installed: $DEST/aoci"
+	# A real symlink where the OS allows it; on MSYS/Cygwin a copy is the
+	# portable choice (native symlinks need extra privileges or env flags).
+	if [ "$ASSET_OS" = "windows" ]; then
+		cp "$DEST/$BIN_NAME" "$BIN_LINK"
+	else
+		ln -sf "$DEST/$BIN_NAME" "$BIN_LINK"
+	fi
+
+	log "installed: $DEST/$BIN_NAME"
 	log "linked:    $BIN_LINK"
 	"$BIN_LINK" --version
 }
@@ -182,24 +255,13 @@ done
 
 [ -n "$FROM_PATH" ] && [ -n "$EXPORT_DIR" ] && die "--from and --export are mutually exclusive"
 
-command -v tar >/dev/null 2>&1 || die "missing required command: tar"
-case "$(uname -s)" in
-	Darwin|Linux) ;;
-	*) log "warning: untested OS $(uname -s); continuing" ;;
-esac
-
-# --- platform triple -------------------------------------------------------
-
-case "$(uname -s)" in
-	Darwin) ASSET_OS="darwin" ;;
-	Linux)  ASSET_OS="linux" ;;
-	*)      die "unsupported OS: $(uname -s)" ;;
-esac
-case "$(uname -m)" in
-	arm64|aarch64) ASSET_ARCH="arm64" ;;
-	x86_64|amd64)  ASSET_ARCH="amd64" ;;
-	*)             die "unsupported architecture: $(uname -m)" ;;
-esac
+if [ "$ASSET_OS" = "windows" ]; then
+	# zip only, so tar is optional here.
+	command -v unzip >/dev/null 2>&1 || command -v tar >/dev/null 2>&1 ||
+		die "missing required command: unzip (or tar)"
+else
+	command -v tar >/dev/null 2>&1 || die "missing required command: tar"
+fi
 
 # --- release discovery (network only) --------------------------------------
 
@@ -256,8 +318,8 @@ if [ "$SKIP_DOWNLOAD" -eq 0 ]; then
 
 		if [ -d "$FROM_PATH" ]; then
 			ARCHIVE="$(find "$FROM_PATH" -maxdepth 1 -type f \
-				-name "aoci_*_${ASSET_OS}_${ASSET_ARCH}.tar.gz" 2>/dev/null | head -n 1)"
-			[ -n "$ARCHIVE" ] || die "--from: no aoci_*_${ASSET_OS}_${ASSET_ARCH}.tar.gz in $FROM_PATH
+				-name "aoci_*_${ASSET_OS}_${ASSET_ARCH}.${ARCHIVE_EXT}" 2>/dev/null | head -n 1)"
+			[ -n "$ARCHIVE" ] || die "--from: no aoci_*_${ASSET_OS}_${ASSET_ARCH}.${ARCHIVE_EXT} in $FROM_PATH
   (this host is ${ASSET_OS}/${ASSET_ARCH}; transfer the matching archive)"
 			SUMS_FILE="$FROM_PATH/SHA256SUMS"
 		else
@@ -266,9 +328,10 @@ if [ "$SKIP_DOWNLOAD" -eq 0 ]; then
 		fi
 
 		ARCHIVE_NAME="$(basename "$ARCHIVE")"
-		# aoci_<ver>_<os>_<arch>.tar.gz -> <ver>
+		# aoci_<ver>_<os>_<arch>.<ext> -> <ver>
+		EXT_RE="$(printf '%s' "$ARCHIVE_EXT" | sed 's/\./\\./g')"
 		VER="$(printf '%s' "$ARCHIVE_NAME" | sed -e 's/^aoci_//' \
-			-e "s/_${ASSET_OS}_${ASSET_ARCH}\.tar\.gz\$//")"
+			-e "s/_${ASSET_OS}_${ASSET_ARCH}\.${EXT_RE}\$//")"
 		[ -n "$VER" ] || die "--from: cannot derive a version from $ARCHIVE_NAME"
 
 		if [ -n "$WANT_VERSION" ] && [ "${WANT_VERSION#v}" != "$VER" ]; then
@@ -295,7 +358,7 @@ if [ "$SKIP_DOWNLOAD" -eq 0 ]; then
 		command -v curl >/dev/null 2>&1 || die "missing required command: curl"
 		TAG="$(resolve_tag)"
 		VER="${TAG#v}"
-		ARCHIVE_NAME="aoci_${VER}_${ASSET_OS}_${ASSET_ARCH}.tar.gz"
+		ARCHIVE_NAME="aoci_${VER}_${ASSET_OS}_${ASSET_ARCH}.${ARCHIVE_EXT}"
 		ARCHIVE="$WORK_DIR/$ARCHIVE_NAME"
 
 		log "aoci release:  $TAG"

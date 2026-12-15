@@ -94,6 +94,51 @@ Same generic `mcpServers` JSON shape.
 
 ---
 
+## Windows — `aoci.exe`, native absolute path
+
+Upstream ships Windows builds (`aoci_<ver>_windows_amd64.zip` / `_arm64.zip`) and a full Windows guide at `docs/windows-host-agent.md` in the aoci-code repo. Two routes:
+
+**Route A — Git Bash / MSYS2 / Cygwin (recommended):** run the installer like anywhere else.
+
+```sh
+sh skills/aoci/scripts/install.sh              # online
+sh skills/aoci/scripts/install.sh --from DIR   # offline bundle
+```
+
+It detects `MINGW*`/`MSYS*`/`CYGWIN*`, fetches the `.zip`, and installs `aoci.exe`. Its "Next steps" output prints the **Windows-native path** (via `cygpath`) — copy that into the host config.
+
+**Route B — cmd.exe / PowerShell only:** the script cannot run there. Transfer the zip and `SHA256SUMS` yourself, verify, extract `aoci.exe` to a stable absolute path, then register by hand.
+
+Codex (from the upstream Windows guide):
+
+```toml
+[mcp_servers.aoci]
+command = "C:/aoci/bin/aoci.exe"
+args = ["--repo", "C:/aoci/project", "mcp"]
+```
+
+Generic JSON hosts (`mcpServers`) use the same shape with a forward-slash Windows path:
+
+```json
+{
+  "mcpServers": {
+    "aoci": {
+      "command": "C:/Users/YOU/.local/bin/aoci.exe",
+      "args": ["--repo", "C:/path/to/repository", "mcp"]
+    }
+  }
+}
+```
+
+Rules that matter on Windows:
+
+- The path must be **absolute and Windows-native** (`C:/...`), not a POSIX `/c/...` path — MSYS-style paths are not resolved by native host processes.
+- Use forward slashes or escaped backslashes in TOML/JSON; both work.
+- `args` must still carry `--repo <repo>`; without it `aoci mcp` exits with `error_code=config`.
+- To point a different host at another project, change `--repo` and run `aoci init --here && aoci scan` there.
+
+---
+
 ## Streamable HTTP alternative
 
 AOCI ships the stdio server only. Hosts that prefer HTTP should keep using stdio through a local bridge, or check the upstream docs for an HTTP transport — do not assume one exists.
