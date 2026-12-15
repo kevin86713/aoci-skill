@@ -189,6 +189,11 @@ verify_archive() {
 }
 
 # Extract the archive for this platform into $WORK_DIR/extract.
+#
+# Windows: Git Bash commonly ships neither `unzip` nor a zip-capable tar (GNU
+# tar rejects .zip). PowerShell's Expand-Archive is present on every Windows 10+,
+# so prefer it once unzip is absent — this mirrors what aoci's own release
+# rehearsal does on windows-latest.
 extract_archive() {
 	mkdir -p "$WORK_DIR/extract"
 	case "$ARCHIVE" in
@@ -196,7 +201,17 @@ extract_archive() {
 			if command -v unzip >/dev/null 2>&1; then
 				unzip -q -o "$ARCHIVE" -d "$WORK_DIR/extract"
 			else
-				tar -xf "$ARCHIVE" -C "$WORK_DIR/extract"
+				zip_dest="$(win_path "$WORK_DIR/extract")"
+				zip_src="$(win_path "$ARCHIVE")"
+				if command -v pwsh >/dev/null 2>&1; then
+					pwsh -NoProfile -Command "Expand-Archive -LiteralPath '$zip_src' -DestinationPath '$zip_dest' -Force"
+				elif command -v powershell >/dev/null 2>&1; then
+					powershell -NoProfile -Command "Expand-Archive -LiteralPath '$zip_src' -DestinationPath '$zip_dest' -Force"
+				elif command -v tar >/dev/null 2>&1; then
+					tar -xf "$ARCHIVE" -C "$WORK_DIR/extract"
+				else
+					die "cannot extract .zip: no unzip, no pwsh/powershell, and no zip-capable tar"
+				fi
 			fi
 			;;
 		*)
@@ -256,9 +271,13 @@ done
 [ -n "$FROM_PATH" ] && [ -n "$EXPORT_DIR" ] && die "--from and --export are mutually exclusive"
 
 if [ "$ASSET_OS" = "windows" ]; then
-	# zip only, so tar is optional here.
-	command -v unzip >/dev/null 2>&1 || command -v tar >/dev/null 2>&1 ||
-		die "missing required command: unzip (or tar)"
+	# zip only, so tar is optional here; extraction also falls back to
+	# PowerShell's Expand-Archive (present on every Windows 10+).
+	command -v unzip >/dev/null 2>&1 ||
+	command -v pwsh >/dev/null 2>&1 ||
+	command -v powershell >/dev/null 2>&1 ||
+	command -v tar >/dev/null 2>&1 ||
+		die "missing a way to extract .zip: need unzip, pwsh/powershell, or tar"
 else
 	command -v tar >/dev/null 2>&1 || die "missing required command: tar"
 fi

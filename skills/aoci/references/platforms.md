@@ -107,6 +107,8 @@ sh skills/aoci/scripts/install.sh --from DIR   # offline bundle
 
 It detects `MINGW*`/`MSYS*`/`CYGWIN*`, fetches the `.zip`, and installs `aoci.exe`. Its "Next steps" output prints the **Windows-native path** (via `cygpath`) — copy that into the host config.
 
+Extraction does not assume `unzip`: Git Bash commonly ships neither `unzip` nor a zip-capable tar (GNU tar rejects `.zip`), so the installer falls back to PowerShell's `Expand-Archive`, which exists on every Windows 10+. That is the same strategy aoci's own `windows-latest` release rehearsal uses.
+
 **Route B — cmd.exe / PowerShell only:** the script cannot run there. Transfer the zip and `SHA256SUMS` yourself, verify, extract `aoci.exe` to a stable absolute path, then register by hand.
 
 Codex (from the upstream Windows guide):
